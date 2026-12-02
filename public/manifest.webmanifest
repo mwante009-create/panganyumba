@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "PangaNyumba | Makazi Tanzania",
+  "short_name": "PangaNyumba",
+  "description": "Tafuta nyumba, tuma maombi na simamia upangaji wako Tanzania.",
+  "lang": "sw-TZ",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f7fb",
+  "theme_color": "#102238",
+  "categories": ["lifestyle", "business"],
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

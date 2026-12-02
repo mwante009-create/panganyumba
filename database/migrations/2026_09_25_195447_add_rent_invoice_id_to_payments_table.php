@@ -1,0 +1,40 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        if (! Schema::hasColumn('payments', 'rent_invoice_id')) {
+            Schema::table('payments', function (Blueprint $table) {
+                $table->foreignId('rent_invoice_id')
+                    ->nullable()
+                    ->after('id')
+                    ->constrained('rent_invoices')
+                    ->nullOnDelete();
+
+                $table->index('rent_invoice_id');
+            });
+        }
+    }
+
+    public function down(): void
+    {
+        if (Schema::hasColumn('payments', 'rent_invoice_id')) {
+            Schema::table('payments', function (Blueprint $table) {
+                $table->dropForeign([
+                    'rent_invoice_id',
+                ]);
+
+                $table->dropIndex([
+                    'rent_invoice_id',
+                ]);
+
+                $table->dropColumn('rent_invoice_id');
+            });
+        }
+    }
+};

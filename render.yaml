@@ -1,0 +1,63 @@
+databases:
+  - name: panganyumba-demo-db
+    databaseName: panganyumba
+    user: panganyumba
+    region: oregon
+    plan: free
+
+services:
+  - type: web
+    name: panganyumba-demo
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /up
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY
+        generateValue: true
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: DB_CONNECTION
+        value: pgsql
+      - key: DB_HOST
+        fromDatabase:
+          name: panganyumba-demo-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: panganyumba-demo-db
+          property: port
+      - key: DB_DATABASE
+        fromDatabase:
+          name: panganyumba-demo-db
+          property: database
+      - key: DB_USERNAME
+        fromDatabase:
+          name: panganyumba-demo-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: panganyumba-demo-db
+          property: password
+      - key: DB_SSLMODE
+        value: require
+      - key: SESSION_DRIVER
+        value: file
+      - key: CACHE_STORE
+        value: file
+      - key: QUEUE_CONNECTION
+        value: sync
+      - key: FILESYSTEM_DISK
+        value: public
+      - key: PANGANYUMBA_ADMIN_NAME
+        sync: false
+      - key: PANGANYUMBA_ADMIN_EMAIL
+        sync: false
+      - key: PANGANYUMBA_ADMIN_PASSWORD
+        sync: false

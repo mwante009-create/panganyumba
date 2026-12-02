@@ -1,0 +1,2069 @@
+﻿<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Property;
+use App\Models\RentalApplication;
+use App\Models\User;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\View\View;
+
+class DashboardController extends Controller
+{
+    public function index(): View
+    {
+        $user = Auth::user();
+
+        /*
+        |--------------------------------------------------------------------------
+        | User Roles
+        |--------------------------------------------------------------------------
+        |
+        | Tunazipata hapa ili dashboard.blade.php na dashboard nyingine
+        | ziweze kuzitumia bila kupata "Undefined variable $roles".
+        |
+        */
+
+        $roles = $user->roles()->get();
+
+        /*
+        |--------------------------------------------------------------------------
+        | Owner Dashboard
+        |--------------------------------------------------------------------------
+        */
+
+        if ($user->hasRole('owner')) {
+            return $this->ownerDashboard(
+                $user,
+                $roles
+            );
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Tenant Dashboard
+        |--------------------------------------------------------------------------
+        */
+
+        if ($user->hasRole('tenant')) {
+            return $this->tenantDashboard(
+                $user,
+                $roles
+            );
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Agent Dashboard
+        |--------------------------------------------------------------------------
+        */
+
+        if ($user->hasRole('agent')) {
+            return $this->agentDashboard(
+                $user,
+                $roles
+            );
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Property Manager Dashboard
+        |--------------------------------------------------------------------------
+        */
+
+        if ($user->hasRole('property_manager')) {
+            return $this->propertyManagerDashboard(
+                $user,
+                $roles
+            );
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Admin Dashboard
+        |--------------------------------------------------------------------------
+        */
+
+        if ($user->hasRole('admin')) {
+            return $this->adminDashboard(
+                $user,
+                $roles
+            );
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Default Dashboard
+        |--------------------------------------------------------------------------
+        */
+
+        return view('dashboard', [
+            'user' => $user,
+            'roles' => $roles,
+        ]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | OWNER DASHBOARD
+    |--------------------------------------------------------------------------
+    */
+
+    private function ownerDashboard(
+        $user,
+        $roles
+    ): View {
+        $properties = Property::where(
+            'owner_id',
+            $user->id
+        );
+
+        $propertyIds = $properties
+            ->clone()
+            ->pluck('id');
+
+        $stats = [
+            'total_properties' => $properties
+                ->clone()
+                ->count(),
+
+            'available_properties' => $properties
+                ->clone()
+                ->where(
+                    'status',
+                    'available'
+                )
+                ->count(),
+
+            'rented_properties' => $properties
+                ->clone()
+                ->where(
+                    'status',
+                    'rented'
+                )
+                ->count(),
+
+            'pending_applications' => RentalApplication::whereIn(
+                'property_id',
+                $propertyIds
+            )
+                ->where(
+                    'status',
+                    'pending'
+                )
+                ->count(),
+
+            'approved_applications' => RentalApplication::whereIn(
+                'property_id',
+                $propertyIds
+            )
+                ->where(
+                    'status',
+                    'approved'
+                )
+                ->count(),
+        ];
+
+        $recentApplications = RentalApplication::with([
+            'property',
+            'tenant',
+        ])
+            ->whereIn(
+                'property_id',
+                $propertyIds
+            )
+            ->latest()
+            ->take(5)
+            ->get();
+
+        $recentProperties = Property::where(
+            'owner_id',
+            $user->id
+        )
+            ->latest()
+            ->take(5)
+            ->get();
+
+        return view(
+            'dashboard.owner',
+            compact(
+                'user',
+                'roles',
+                'stats',
+                'recentApplications',
+                'recentProperties'
+            )
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | TENANT DASHBOARD
+    |--------------------------------------------------------------------------
+    */
+
+    private function tenantDashboard(
+        $user,
+        $roles
+    ): View {
+        $stats = [
+            'available_properties' => Property::where(
+                'status',
+                'available'
+            )->count(),
+
+            'my_applications' => RentalApplication::where(
+                'tenant_id',
+                $user->id
+            )->count(),
+
+            'pending_applications' => RentalApplication::where(
+                'tenant_id',
+                $user->id
+            )
+                ->where(
+                    'status',
+                    'pending'
+                )
+                ->count(),
+
+            'approved_applications' => RentalApplication::where(
+                'tenant_id',
+                $user->id
+            )
+                ->where(
+                    'status',
+                    'approved'
+                )
+                ->count(),
+
+            'rejected_applications' => RentalApplication::where(
+                'tenant_id',
+                $user->id
+            )
+                ->where(
+                    'status',
+                    'rejected'
+                )
+                ->count(),
+        ];
+
+        $recentApplications = RentalApplication::with([
+            'property',
+            'property.owner',
+        ])
+            ->where(
+                'tenant_id',
+                $user->id
+            )
+            ->latest()
+            ->take(5)
+            ->get();
+
+        $availableProperties = Property::with([
+            'owner',
+            'primaryImage',
+        ])
+            ->where(
+                'status',
+                'available'
+            )
+            ->latest()
+            ->take(6)
+            ->get();
+
+        return view(
+            'dashboard.tenant',
+            compact(
+                'user',
+                'roles',
+                'stats',
+                'recentApplications',
+                'availableProperties'
+            )
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | AGENT DASHBOARD
+    |--------------------------------------------------------------------------
+    */
+
+    private function agentDashboard(
+        $user,
+        $roles
+    ): View {
+        $stats = [
+            'total_properties' => Property::count(),
+
+            'available_properties' => Property::where(
+                'status',
+                'available'
+            )->count(),
+
+            'rented_properties' => Property::where(
+                'status',
+                'rented'
+            )->count(),
+
+            'total_applications' => RentalApplication::count(),
+
+            'pending_applications' => RentalApplication::where(
+                'status',
+                'pending'
+            )->count(),
+        ];
+
+        return view(
+            'dashboard.agent',
+            compact(
+                'user',
+                'roles',
+                'stats'
+            )
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | PROPERTY MANAGER DASHBOARD
+    |--------------------------------------------------------------------------
+    */
+
+    private function propertyManagerDashboard(
+        $user,
+        $roles
+    ): View {
+        $stats = [
+            'total_properties' => Property::count(),
+
+            'available_properties' => Property::where(
+                'status',
+                'available'
+            )->count(),
+
+            'rented_properties' => Property::where(
+                'status',
+                'rented'
+            )->count(),
+
+            'total_applications' => RentalApplication::count(),
+
+            'pending_applications' => RentalApplication::where(
+                'status',
+                'pending'
+            )->count(),
+        ];
+
+        return view(
+            'dashboard.property-manager',
+            compact(
+                'user',
+                'roles',
+                'stats'
+            )
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | ADMIN DASHBOARD
+    |--------------------------------------------------------------------------
+    */
+
+    private function adminDashboard(
+        $user,
+        $roles
+    ): View {
+        $stats = [
+            'total_users' => User::count(),
+
+            'total_properties' => Property::count(),
+
+            'available_properties' => Property::where(
+                'status',
+                'available'
+            )->count(),
+
+            'rented_properties' => Property::where(
+                'status',
+                'rented'
+            )->count(),
+
+            'total_applications' => RentalApplication::count(),
+
+            'pending_applications' => RentalApplication::where(
+                'status',
+                'pending'
+            )->count(),
+        ];
+
+        return view(
+            'dashboard.admin',
+            compact(
+                'user',
+                'roles',
+                'stats'
+            )
+        );
+    }
+}
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Notification;
+use App\Services\NotificationService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class NotificationController extends Controller
+{
+    public function __construct(
+        private readonly NotificationService $notificationService
+    ) {
+    }
+
+    public function index(Request $request): View
+    {
+        $notifications = Notification::query()
+            ->where('user_id', $request->user()->id)
+            ->latest()
+            ->paginate(20);
+
+        $unreadCount = Notification::query()
+            ->where('user_id', $request->user()->id)
+            ->whereNull('read_at')
+            ->count();
+
+        return view('notifications.index', compact(
+            'notifications',
+            'unreadCount'
+        ));
+    }
+
+    public function read(
+        Request $request,
+        Notification $notification
+    ): RedirectResponse {
+        abort_unless(
+            $notification->user_id === $request->user()->id,
+            403
+        );
+
+        $this->notificationService->markAsRead($notification);
+
+        return back()->with(
+            'success',
+            'Notification imewekwa kama imesomwa.'
+        );
+    }
+
+    public function readAll(Request $request): RedirectResponse
+    {
+        $this->notificationService->markAllAsRead(
+            $request->user()
+        );
+
+        return back()->with(
+            'success',
+            'Notifications zote zimewekwa kama zimesomwa.'
+        );
+    }
+
+    public function destroy(
+        Request $request,
+        Notification $notification
+    ): RedirectResponse {
+        abort_unless(
+            $notification->user_id === $request->user()->id,
+            403
+        );
+
+        $notification->delete();
+
+        return back()->with(
+            'success',
+            'Notification imefutwa.'
+        );
+    }
+}
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Lease;
+use App\Models\Payment;
+use App\Models\Property;
+use App\Models\RentalApplication;
+use App\Models\RentInvoice;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+class ReportController extends Controller
+{
+    public function index(Request $request)
+    {
+        $from = $request->filled('from')
+            ? Carbon::parse($request->from)->startOfDay()
+            : now()->startOfMonth();
+
+        $to = $request->filled('to')
+            ? Carbon::parse($request->to)->endOfDay()
+            : now()->endOfDay();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | PROPERTY STATISTICS
+        |--------------------------------------------------------------------------
+        */
+
+        $totalProperties = Property::count();
+
+        $availableProperties = Property::where(
+            'status',
+            'available'
+        )->count();
+
+        $rentedProperties = Property::where(
+            'status',
+            'rented'
+        )->count();
+
+        $otherProperties = Property::whereNotIn(
+            'status',
+            ['available', 'rented']
+        )->count();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | APPLICATION STATISTICS
+        |--------------------------------------------------------------------------
+        */
+
+        $totalApplications = RentalApplication::count();
+
+        $pendingApplications = RentalApplication::where(
+            'status',
+            'pending'
+        )->count();
+
+        $approvedApplications = RentalApplication::where(
+            'status',
+            'approved'
+        )->count();
+
+        $rejectedApplications = RentalApplication::where(
+            'status',
+            'rejected'
+        )->count();
+
+        $cancelledApplications = RentalApplication::where(
+            'status',
+            'cancelled'
+        )->count();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | LEASE STATISTICS
+        |--------------------------------------------------------------------------
+        */
+
+        $totalLeases = Lease::count();
+
+        $activeLeases = Lease::where(
+            'status',
+            'active'
+        )->count();
+
+        $expiredLeases = Lease::where(
+            'status',
+            'expired'
+        )->count();
+
+        $terminatedLeases = Lease::where(
+            'status',
+            'terminated'
+        )->count();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | PAYMENT STATISTICS
+        |--------------------------------------------------------------------------
+        */
+
+        $totalPayments = Payment::whereBetween(
+            'payment_date',
+            [$from->toDateString(), $to->toDateString()]
+        )->count();
+
+        $paidPayments = Payment::where(
+            'status',
+            'paid'
+        )
+        ->whereBetween(
+            'payment_date',
+            [$from->toDateString(), $to->toDateString()]
+        )
+        ->count();
+
+        $pendingPayments = Payment::where(
+            'status',
+            'pending'
+        )
+        ->whereBetween(
+            'payment_date',
+            [$from->toDateString(), $to->toDateString()]
+        )
+        ->count();
+
+        $failedPayments = Payment::where(
+            'status',
+            'failed'
+        )
+        ->whereBetween(
+            'payment_date',
+            [$from->toDateString(), $to->toDateString()]
+        )
+        ->count();
+
+        $reversedPayments = Payment::where(
+            'status',
+            'reversed'
+        )
+        ->whereBetween(
+            'payment_date',
+            [$from->toDateString(), $to->toDateString()]
+        )
+        ->count();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | REVENUE
+        |--------------------------------------------------------------------------
+        */
+
+        $totalRevenue = Payment::where(
+            'status',
+            'paid'
+        )
+        ->whereBetween(
+            'payment_date',
+            [$from->toDateString(), $to->toDateString()]
+        )
+        ->sum('amount');
+
+
+        $pendingRevenue = Payment::where(
+            'status',
+            'pending'
+        )
+        ->whereBetween(
+            'payment_date',
+            [$from->toDateString(), $to->toDateString()]
+        )
+        ->sum('amount');
+
+
+        $failedRevenue = Payment::where(
+            'status',
+            'failed'
+        )
+        ->whereBetween(
+            'payment_date',
+            [$from->toDateString(), $to->toDateString()]
+        )
+        ->sum('amount');
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | PAYMENT METHODS
+        |--------------------------------------------------------------------------
+        */
+
+        $paymentMethods = Payment::select(
+            'payment_method',
+            DB::raw('COUNT(*) as total'),
+            DB::raw('SUM(amount) as amount')
+        )
+        ->whereBetween(
+            'payment_date',
+            [$from->toDateString(), $to->toDateString()]
+        )
+        ->groupBy('payment_method')
+        ->orderByDesc('total')
+        ->get();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | APPLICATION STATUS REPORT
+        |--------------------------------------------------------------------------
+        */
+
+        $applicationStatuses = RentalApplication::select(
+            'status',
+            DB::raw('COUNT(*) as total')
+        )
+        ->groupBy('status')
+        ->orderByDesc('total')
+        ->get();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | PROPERTY TYPE REPORT
+        |--------------------------------------------------------------------------
+        */
+
+        $propertyTypes = Property::select(
+            'property_type',
+            DB::raw('COUNT(*) as total')
+        )
+        ->groupBy('property_type')
+        ->orderByDesc('total')
+        ->get();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | MONTHLY REVENUE
+        |--------------------------------------------------------------------------
+        */
+
+        $monthlyRevenue = Payment::select(
+            DB::raw("strftime('%Y-%m', payment_date) as month"),
+            DB::raw('SUM(amount) as total')
+        )
+        ->where(
+            'status',
+            'paid'
+        )
+        ->whereBetween(
+            'payment_date',
+            [$from->toDateString(), $to->toDateString()]
+        )
+        ->groupBy('month')
+        ->orderBy('month')
+        ->get();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | RENT INVOICE / BILLING STATISTICS
+        |--------------------------------------------------------------------------
+        */
+
+        $totalRentInvoices = RentInvoice::count();
+
+        $unpaidRentInvoices = RentInvoice::where(
+            'status',
+            'unpaid'
+        )->count();
+
+        $partiallyPaidRentInvoices = RentInvoice::where(
+            'status',
+            'partially_paid'
+        )->count();
+
+        $paidRentInvoices = RentInvoice::where(
+            'status',
+            'paid'
+        )->count();
+
+        $overdueRentInvoices = RentInvoice::where(
+            'status',
+            'overdue'
+        )->count();
+
+        $totalOutstandingRent = RentInvoice::whereIn(
+            'status',
+            ['unpaid', 'partially_paid', 'overdue']
+        )->sum('balance');
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | RECENT PAYMENTS
+        |--------------------------------------------------------------------------
+        */
+
+        $recentPayments = Payment::with([
+            'tenant',
+            'lease.property',
+        ])
+        ->whereBetween(
+            'payment_date',
+            [$from->toDateString(), $to->toDateString()]
+        )
+        ->latest('payment_date')
+        ->limit(10)
+        ->get();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | RECENT APPLICATIONS
+        |--------------------------------------------------------------------------
+        */
+
+        $recentApplications = RentalApplication::with([
+            'property',
+            'tenant',
+        ])
+        ->latest()
+        ->limit(10)
+        ->get();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | RETURN VIEW
+        |--------------------------------------------------------------------------
+        */
+
+        return view('reports.index', compact(
+            'from',
+            'to',
+
+            'totalProperties',
+            'availableProperties',
+            'rentedProperties',
+            'otherProperties',
+
+            'totalApplications',
+            'pendingApplications',
+            'approvedApplications',
+            'rejectedApplications',
+            'cancelledApplications',
+
+            'totalLeases',
+            'activeLeases',
+            'expiredLeases',
+            'terminatedLeases',
+
+            'totalPayments',
+            'paidPayments',
+            'pendingPayments',
+            'failedPayments',
+            'reversedPayments',
+
+            'totalRevenue',
+            'pendingRevenue',
+            'failedRevenue',
+
+            'paymentMethods',
+            'applicationStatuses',
+            'propertyTypes',
+            'monthlyRevenue',
+
+            'totalRentInvoices',
+            'unpaidRentInvoices',
+            'partiallyPaidRentInvoices',
+            'paidRentInvoices',
+            'overdueRentInvoices',
+            'totalOutstandingRent',
+
+            'recentPayments',
+            'recentApplications'
+        ));
+    }
+}
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\AuditLog;
+use App\Models\Lease;
+use App\Models\Payment;
+use App\Models\Property;
+use App\Models\RentalApplication;
+use App\Models\Role;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class AdminController extends Controller
+{
+    public function dashboard(): View
+    {
+        $users = User::count();
+        $properties = Property::count();
+        $applications = RentalApplication::count();
+        $leases = Lease::count();
+        $payments = Payment::count();
+
+        $activeUsers = User::query()
+            ->where('is_active', true)
+            ->count();
+
+        $availableProperties = Property::query()
+            ->where('status', 'available')
+            ->count();
+
+        $rentedProperties = Property::query()
+            ->where('status', 'rented')
+            ->count();
+
+        $pendingApplications = RentalApplication::query()
+            ->where('status', 'pending')
+            ->count();
+
+        $activeLeases = Lease::query()
+            ->where('status', 'active')
+            ->count();
+
+        $paidAmount = Payment::query()
+            ->where('status', 'paid')
+            ->sum('amount');
+
+        $pendingPayments = Payment::query()
+            ->where('status', 'pending')
+            ->sum('amount');
+
+        $recentUsers = User::query()
+            ->latest()
+            ->limit(8)
+            ->get();
+
+        $recentAuditLogs = AuditLog::query()
+            ->with('user')
+            ->latest()
+            ->limit(10)
+            ->get();
+
+        return view('admin.dashboard', compact(
+            'users',
+            'activeUsers',
+            'properties',
+            'availableProperties',
+            'rentedProperties',
+            'applications',
+            'pendingApplications',
+            'leases',
+            'activeLeases',
+            'payments',
+            'paidAmount',
+            'pendingPayments',
+            'recentUsers',
+            'recentAuditLogs'
+        ));
+    }
+
+    public function users(Request $request): View
+    {
+        $query = User::query()
+            ->with('roles');
+
+        if ($request->filled('search')) {
+            $search = $request->input('search');
+
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->filled('role')) {
+            $query->whereHas('roles', function ($q) use ($request) {
+                $q->where('name', $request->input('role'));
+            });
+        }
+
+        if ($request->filled('status')) {
+            $query->where(
+                'is_active',
+                $request->input('status') === 'active'
+            );
+        }
+
+        $users = $query
+            ->latest()
+            ->paginate(25)
+            ->withQueryString();
+
+        $roles = Role::query()
+            ->orderBy('name')
+            ->get();
+
+        return view('admin.users.index', compact(
+            'users',
+            'roles'
+        ));
+    }
+
+    public function properties(Request $request): View
+    {
+        $query = Property::query()
+            ->with('owner');
+
+        if ($request->filled('search')) {
+            $search = $request->input('search');
+
+            $query->where(function ($q) use ($search) {
+                $q->where('title', 'like', "%{$search}%")
+                    ->orWhere('location', 'like', "%{$search}%")
+                    ->orWhere('property_type', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->filled('status')) {
+            $query->where(
+                'status',
+                $request->input('status')
+            );
+        }
+
+        $properties = $query
+            ->latest()
+            ->paginate(25)
+            ->withQueryString();
+
+        return view(
+            'admin.properties.index',
+            compact('properties')
+        );
+    }
+
+    public function applications(Request $request): View
+    {
+        $query = RentalApplication::query()
+            ->with(['property', 'tenant']);
+
+        if ($request->filled('status')) {
+            $query->where(
+                'status',
+                $request->input('status')
+            );
+        }
+
+        if ($request->filled('search')) {
+            $search = $request->input('search');
+
+            $query->where(function ($q) use ($search) {
+                $q->whereHas('tenant', function ($tenant) use ($search) {
+                    $tenant
+                        ->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%");
+                });
+
+                $q->orWhereHas('property', function ($property) use ($search) {
+                    $property
+                        ->where('title', 'like', "%{$search}%")
+                        ->orWhere('location', 'like', "%{$search}%");
+                });
+            });
+        }
+
+        $applications = $query
+            ->latest()
+            ->paginate(25)
+            ->withQueryString();
+
+        return view(
+            'admin.applications.index',
+            compact('applications')
+        );
+    }
+
+    public function leases(Request $request): View
+    {
+        $query = Lease::query()
+            ->with(['tenant', 'property']);
+
+        if ($request->filled('status')) {
+            $query->where(
+                'status',
+                $request->input('status')
+            );
+        }
+
+        if ($request->filled('search')) {
+            $search = $request->input('search');
+
+            $query->where(function ($q) use ($search) {
+                $q->where('lease_number', 'like', "%{$search}%")
+                    ->orWhereHas('tenant', function ($tenant) use ($search) {
+                        $tenant->where(
+                            'name',
+                            'like',
+                            "%{$search}%"
+                        );
+                    })
+                    ->orWhereHas('property', function ($property) use ($search) {
+                        $property->where(
+                            'title',
+                            'like',
+                            "%{$search}%"
+                        );
+                    });
+            });
+        }
+
+        $leases = $query
+            ->latest()
+            ->paginate(25)
+            ->withQueryString();
+
+        return view(
+            'admin.leases.index',
+            compact('leases')
+        );
+    }
+
+    public function payments(Request $request): View
+    {
+        $query = Payment::query()
+            ->with(['tenant', 'lease.property']);
+
+        if ($request->filled('status')) {
+            $query->where(
+                'status',
+                $request->input('status')
+            );
+        }
+
+        if ($request->filled('search')) {
+            $search = $request->input('search');
+
+            $query->where(function ($q) use ($search) {
+                $q->where(
+                    'transaction_reference',
+                    'like',
+                    "%{$search}%"
+                )
+                    ->orWhereHas('tenant', function ($tenant) use ($search) {
+                        $tenant->where(
+                            'name',
+                            'like',
+                            "%{$search}%"
+                        );
+                    })
+                    ->orWhereHas('lease.property', function ($property) use ($search) {
+                        $property->where(
+                            'title',
+                            'like',
+                            "%{$search}%"
+                        );
+                    });
+            });
+        }
+
+        $payments = $query
+            ->latest('payment_date')
+            ->paginate(25)
+            ->withQueryString();
+
+        return view(
+            'admin.payments.index',
+            compact('payments')
+        );
+    }
+
+    public function auditLogs(Request $request): View
+    {
+        $query = AuditLog::query()
+            ->with('user');
+
+        if ($request->filled('module')) {
+            $query->where(
+                'module',
+                $request->input('module')
+            );
+        }
+
+        if ($request->filled('action')) {
+            $query->where(
+                'action',
+                $request->input('action')
+            );
+        }
+
+        if ($request->filled('from')) {
+            $query->whereDate(
+                'created_at',
+                '>=',
+                $request->input('from')
+            );
+        }
+
+        if ($request->filled('to')) {
+            $query->whereDate(
+                'created_at',
+                '<=',
+                $request->input('to')
+            );
+        }
+
+        $logs = $query
+            ->latest()
+            ->paginate(30)
+            ->withQueryString();
+
+        return view(
+            'admin.audit-logs.index',
+            compact('logs')
+        );
+    }
+}
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\AuditLog;
+use App\Models\Role;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
+
+class AdminUserController extends Controller
+{
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+            ],
+            'email' => [
+                'required',
+                'email',
+                'max:255',
+                'unique:users,email',
+            ],
+            'password' => [
+                'required',
+                'string',
+                'min:8',
+                'confirmed',
+            ],
+            'role' => [
+                'required',
+                'string',
+                Rule::exists('roles', 'name'),
+            ],
+        ]);
+
+        $role = Role::where(
+            'name',
+            $validated['role']
+        )->firstOrFail();
+
+        $user = User::create([
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'password' => Hash::make(
+                $validated['password']
+            ),
+            'is_active' => true,
+        ]);
+
+        $user->roles()->sync([
+            $role->id,
+        ]);
+
+        AuditLog::create([
+            'user_id' => $request->user()->id,
+            'action' => 'created',
+            'module' => 'users',
+            'description' => 'Created user: ' . $user->email,
+            'auditable_type' => User::class,
+            'auditable_id' => $user->id,
+            'new_values' => [
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $role->name,
+            ],
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
+
+        return back()->with(
+            'success',
+            'User created successfully.'
+        );
+    }
+
+    public function updateRole(
+        Request $request,
+        User $user
+    ): RedirectResponse {
+        $currentUser = $request->user();
+
+        if ($currentUser->id === $user->id) {
+            return back()->with(
+                'error',
+                'You cannot change your own admin role.'
+            );
+        }
+
+        $validated = $request->validate([
+            'role' => [
+                'required',
+                'string',
+                Rule::exists('roles', 'name'),
+            ],
+        ]);
+
+        $role = Role::where(
+            'name',
+            $validated['role']
+        )->firstOrFail();
+
+        $oldRoles = $user->roles
+            ->pluck('name')
+            ->values()
+            ->all();
+
+        $user->roles()->sync([
+            $role->id,
+        ]);
+
+        AuditLog::create([
+            'user_id' => $currentUser->id,
+            'action' => 'updated_role',
+            'module' => 'users',
+            'description' => 'Updated user role: ' . $user->email,
+            'auditable_type' => User::class,
+            'auditable_id' => $user->id,
+            'old_values' => [
+                'roles' => $oldRoles,
+            ],
+            'new_values' => [
+                'roles' => [$role->name],
+            ],
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
+
+        return back()->with(
+            'success',
+            'User role updated successfully.'
+        );
+    }
+
+    public function toggleStatus(
+        Request $request,
+        User $user
+    ): RedirectResponse {
+        $currentUser = $request->user();
+
+        if ($currentUser->id === $user->id) {
+            return back()->with(
+                'error',
+                'You cannot deactivate your own account.'
+            );
+        }
+
+        $oldStatus = $user->is_active;
+
+        $user->update([
+            'is_active' => ! $user->is_active,
+        ]);
+
+        AuditLog::create([
+            'user_id' => $currentUser->id,
+            'action' => 'toggled_status',
+            'module' => 'users',
+            'description' => 'Changed user status: ' . $user->email,
+            'auditable_type' => User::class,
+            'auditable_id' => $user->id,
+            'old_values' => [
+                'is_active' => $oldStatus,
+            ],
+            'new_values' => [
+                'is_active' => $user->is_active,
+            ],
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
+
+        return back()->with(
+            'success',
+            'User status updated successfully.'
+        );
+    }
+
+    public function destroy(
+        Request $request,
+        User $user
+    ): RedirectResponse {
+        $currentUser = $request->user();
+
+        if ($currentUser->id === $user->id) {
+            return back()->with(
+                'error',
+                'You cannot delete your own account.'
+            );
+        }
+
+        $email = $user->email;
+
+        AuditLog::create([
+            'user_id' => $currentUser->id,
+            'action' => 'deleted',
+            'module' => 'users',
+            'description' => 'Deleted user: ' . $email,
+            'auditable_type' => User::class,
+            'auditable_id' => $user->id,
+            'old_values' => [
+                'email' => $email,
+                'name' => $user->name,
+            ],
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
+
+        $user->delete();
+
+        return back()->with(
+            'success',
+            'User deleted successfully.'
+        );
+    }
+}
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Setting;
+use App\Services\AuditService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class AdminSettingController extends Controller
+{
+    public function __construct(
+        private readonly AuditService $auditService
+    ) {
+    }
+
+    public function index(): View
+    {
+        $settings = Setting::query()
+            ->orderBy('key')
+            ->get();
+
+        return view(
+            'admin.settings.index',
+            compact('settings')
+        );
+    }
+
+    public function update(Request $request): RedirectResponse
+    {
+        $settings = Setting::query()->get();
+
+        foreach ($settings as $setting) {
+            $key = 'settings.' . $setting->key;
+
+            $rules = match ($setting->type) {
+                'boolean' => ['nullable', 'boolean'],
+                'integer' => ['nullable', 'integer'],
+                'float' => ['nullable', 'numeric'],
+                'json' => ['nullable', 'json'],
+                default => ['nullable', 'string'],
+            };
+
+            $request->validate([
+                $key => $rules,
+            ]);
+
+            $oldValue = $setting->value;
+
+            $value = $request->input(
+                'settings.' . $setting->key
+            );
+
+            if ($setting->type === 'boolean') {
+                $value = $request->boolean(
+                    'settings.' . $setting->key
+                ) ? '1' : '0';
+            }
+
+            $setting->update([
+                'value' => $value,
+            ]);
+
+            if ($oldValue !== $value) {
+                $this->auditService->log(
+                    'updated',
+                    'settings',
+                    'Updated setting: ' . $setting->key,
+                    $setting,
+                    [
+                        'value' => $oldValue,
+                    ],
+                    [
+                        'value' => $value,
+                    ]
+                );
+            }
+        }
+
+        return back()->with(
+            'success',
+            'System settings zimehifadhiwa.'
+        );
+    }
+}
+<?php
+
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\LeaseController;
+use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PermissionTestController;
+use App\Http\Controllers\PropertyController;
+use App\Http\Controllers\PropertyImageController;
+use App\Http\Controllers\RentalApplicationController;
+use App\Http\Controllers\RoleTestController;
+use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\ReportController;
+use App\Http\Controllers\AdminController;
+use App\Http\Controllers\AdminSettingController;
+use App\Http\Controllers\AdminUserController;
+use App\Http\Controllers\RoleController;
+use App\Http\Controllers\PermissionController;
+use App\Http\Controllers\RentPaymentController;
+use App\Http\Controllers\RentInvoiceController;
+
+// ---------------------------------------------------------------------
+// Public routes
+// ---------------------------------------------------------------------
+
+Route::get('/', fn () => view('welcome'))->name('home');
+
+Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
+Route::post('/register', [AuthController::class, 'register']);
+Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
+Route::post('/login', [AuthController::class, 'login']);
+Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth');
+
+Route::get('/matangazo', [PropertyController::class, 'publicIndex'])
+    ->name('public.properties');
+Route::get('/matangazo/{property}', [PropertyController::class, 'publicShow'])
+    ->name('public.properties.show');
+
+Route::get('/dashboard', [DashboardController::class, 'index'])
+    ->middleware('auth')
+    ->name('dashboard');
+
+// ---------------------------------------------------------------------
+// Role test routes
+// ---------------------------------------------------------------------
+Route::middleware([
+    'auth',
+    'permission:view_payments',
+])->group(function () {
+
+    Route::get(
+        '/rent-payments/{payment}',
+        [RentPaymentController::class, 'show']
+    )->name('rent-payments.show');
+
+    Route::get(
+        '/rent-payments/{payment}/receipt',
+        [RentPaymentController::class, 'receipt']
+    )->name('rent-payments.receipt');
+
+});
+
+
+Route::middleware([
+    'auth',
+    'permission:create_payment',
+])->group(function () {
+
+    Route::get(
+        '/rent-invoices/{rentInvoice}/pay',
+        [RentPaymentController::class, 'create']
+    )->name('rent-payments.create');
+
+    Route::post(
+        '/rent-invoices/{rentInvoice}/pay',
+        [RentPaymentController::class, 'store']
+    )->name('rent-payments.store');
+
+});
+
+
+Route::middleware([
+    'auth',
+    'permission:manage_payments',
+])->group(function () {
+
+    Route::post(
+        '/rent-payments/{payment}/mark-paid',
+        [RentPaymentController::class, 'markPaid']
+    )->name('rent-payments.mark-paid');
+
+    Route::post(
+        '/rent-payments/{payment}/mark-failed',
+        [RentPaymentController::class, 'markFailed']
+    )->name('rent-payments.mark-failed');
+
+    Route::post(
+        '/rent-payments/{payment}/reverse',
+        [RentPaymentController::class, 'reverse']
+    )->name('rent-payments.reverse');
+
+});
+Route::middleware(['auth', 'role:tenant'])->get('/tenant-area', [RoleTestController::class, 'tenant'])->name('tenant.area');
+Route::middleware(['auth', 'role:owner'])->get('/owner-area', [RoleTestController::class, 'owner'])->name('owner.area');
+Route::middleware(['auth', 'role:agent'])->get('/agent-area', [RoleTestController::class, 'agent'])->name('agent.area');
+Route::middleware(['auth', 'role:property_manager'])->get('/property-manager-area', [RoleTestController::class, 'propertyManager'])->name('property-manager.area');
+Route::middleware(['auth', 'role:admin'])->get('/admin-area', [RoleTestController::class, 'admin'])->name('admin.area');
+
+Route::middleware(['auth', 'permission:create_property'])->get('/permission/create-property', [PermissionTestController::class, 'createProperty'])->name('permission.create-property');
+Route::middleware(['auth', 'permission:manage_users'])->get('/permission/manage-users', [PermissionTestController::class, 'manageUsers'])->name('permission.manage-users');
+
+// ---------------------------------------------------------------------
+// Properties
+// ---------------------------------------------------------------------
+
+Route::middleware(['auth', 'permission:view_properties'])->group(function () {
+    Route::get('/properties', [PropertyController::class, 'index'])->name('properties.index');
+    Route::get('/properties/{property}', [PropertyController::class, 'show'])->name('properties.show');
+});
+
+Route::middleware(['auth', 'permission:create_property'])->group(function () {
+    Route::get('/properties/create', [PropertyController::class, 'create'])->name('properties.create');
+    Route::post('/properties', [PropertyController::class, 'store'])->name('properties.store');
+});
+
+Route::middleware(['auth', 'permission:edit_property'])->group(function () {
+    Route::get('/properties/{property}/edit', [PropertyController::class, 'edit'])->name('properties.edit');
+    Route::put('/properties/{property}', [PropertyController::class, 'update'])->name('properties.update');
+    Route::post('/properties/{property}/images', [PropertyImageController::class, 'store'])->name('properties.images.store');
+    Route::put('/properties/{property}/images/{image}/primary', [PropertyImageController::class, 'setPrimary'])->name('properties.images.primary');
+    Route::delete('/properties/{property}/images/{image}', [PropertyImageController::class, 'destroy'])->name('properties.images.destroy');
+});
+
+Route::middleware(['auth', 'permission:delete_property'])->delete('/properties/{property}', [PropertyController::class, 'destroy'])->name('properties.destroy');
+
+// ---------------------------------------------------------------------
+// Applications
+// ---------------------------------------------------------------------
+
+Route::middleware('auth')->group(function () {
+    Route::get('/applications', [RentalApplicationController::class, 'index'])->name('applications.index');
+    Route::get('/properties/{property}/apply', [RentalApplicationController::class, 'create'])->name('applications.create');
+    Route::post('/properties/{property}/apply', [RentalApplicationController::class, 'store'])->name('applications.store');
+    Route::get('/applications/{application}', [RentalApplicationController::class, 'show'])->name('applications.show');
+
+    Route::put('/applications/{application}/approve', [RentalApplicationController::class, 'approve'])
+        ->middleware('permission:manage_applications')
+        ->name('applications.approve');
+    Route::put('/applications/{application}/reject', [RentalApplicationController::class, 'reject'])
+        ->middleware('permission:manage_applications')
+        ->name('applications.reject');
+    Route::put('/applications/{application}/cancel', [RentalApplicationController::class, 'cancel'])
+        ->middleware('permission:create_application')
+        ->name('applications.cancel');
+});
+
+// ---------------------------------------------------------------------
+// Leases
+// ---------------------------------------------------------------------
+
+Route::middleware('auth')->group(function () {
+    Route::get('/leases', [LeaseController::class, 'index'])->name('leases.index');
+    Route::get('/leases/{lease}', [LeaseController::class, 'show'])->name('leases.show');
+    Route::get('/applications/{application}/lease/create', [LeaseController::class, 'create'])
+        ->middleware('permission:manage_applications')
+        ->name('leases.create');
+    Route::post('/applications/{application}/lease', [LeaseController::class, 'store'])
+        ->middleware('permission:manage_applications')
+        ->name('leases.store');
+    Route::put('/leases/{lease}/renew', [LeaseController::class, 'renew'])
+        ->middleware('permission:manage_applications')
+        ->name('leases.renew');
+    Route::put('/leases/{lease}/terminate', [LeaseController::class, 'terminate'])
+        ->middleware('permission:manage_applications')
+        ->name('leases.terminate');
+});
+
+Route::middleware([
+    'auth',
+    'permission:view_payments',
+])->group(function () {
+    Route::get(
+        '/rent-invoices',
+        [RentInvoiceController::class, 'index']
+    )->name('rent-invoices.index');
+
+    Route::get(
+        '/rent-invoices/{rentInvoice}',
+        [RentInvoiceController::class, 'show']
+    )->name('rent-invoices.show');
+});
+
+Route::middleware([
+    'auth',
+    'permission:create_payment',
+])->group(function () {
+    Route::get(
+        '/rent-invoices/create',
+        [RentInvoiceController::class, 'create']
+    )->name('rent-invoices.create');
+
+    Route::post(
+        '/rent-invoices',
+        [RentInvoiceController::class, 'store']
+    )->name('rent-invoices.store');
+});
+
+Route::middleware([
+    'auth',
+    'permission:manage_payments',
+])->group(function () {
+    Route::delete(
+        '/rent-invoices/{rentInvoice}',
+        [RentInvoiceController::class, 'destroy']
+    )->name('rent-invoices.destroy');
+});
+// ---------------------------------------------------------------------
+// Payments
+// ---------------------------------------------------------------------
+
+Route::middleware('auth')->group(function () {
+    Route::get('/payments', [PaymentController::class, 'index'])
+        ->middleware('permission:view_payments')
+        ->name('payments.index');
+    Route::get('/payments/create', [PaymentController::class, 'create'])
+        ->middleware('permission:create_payment')
+        ->name('payments.create');
+    Route::post('/payments', [PaymentController::class, 'store'])
+        ->middleware('permission:create_payment')
+        ->name('payments.store');
+    Route::get('/payments/{payment}', [PaymentController::class, 'show'])
+        ->middleware('permission:view_payments')
+        ->name('payments.show');
+    Route::put('/payments/{payment}/paid', [PaymentController::class, 'markPaid'])
+        ->middleware('permission:manage_payments')
+        ->name('payments.paid');
+    Route::put('/payments/{payment}/failed', [PaymentController::class, 'markFailed'])
+        ->middleware('permission:manage_payments')
+        ->name('payments.failed');
+    Route::put('/payments/{payment}/reverse', [PaymentController::class, 'reverse'])
+        ->middleware('permission:manage_payments')
+        ->name('payments.reverse');
+});
+
+// ---------------------------------------------------------------------
+// Notifications (route moja tu, PUT kwa read/read-all)
+// ---------------------------------------------------------------------
+
+Route::middleware('auth')->group(function () {
+    Route::get('/notifications', [NotificationController::class, 'index'])
+        ->name('notifications.index');
+    Route::put('/notifications/{notification}/read', [NotificationController::class, 'markRead'])
+        ->name('notifications.read');
+    Route::put('/notifications/read-all', [NotificationController::class, 'markAllRead'])
+        ->name('notifications.read-all');
+    Route::delete('/notifications/{notification}', [NotificationController::class, 'destroy'])
+        ->name('notifications.destroy');
+});
+
+// ---------------------------------------------------------------------
+// Roles & Permissions (admin only)
+// ---------------------------------------------------------------------
+
+Route::middleware(['auth', 'role:admin', 'permission:manage_roles'])
+    ->group(function () {
+        Route::resource('roles', RoleController::class);
+    });
+
+Route::middleware(['auth', 'role:admin'])
+    ->group(function () {
+        Route::resource('permissions', PermissionController::class);
+    });
+
+// ---------------------------------------------------------------------
+// Reports (route moja tu â€” haijarudiwa tena)
+// ---------------------------------------------------------------------
+
+Route::middleware(['auth', 'role:admin', 'permission:view_reports'])->group(function () {
+    Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+    Route::get('/reports/properties', [ReportController::class, 'properties'])->name('reports.properties');
+    Route::get('/reports/applications', [ReportController::class, 'applications'])->name('reports.applications');
+    Route::get('/reports/leases', [ReportController::class, 'leases'])->name('reports.leases');
+    Route::get('/reports/payments', [ReportController::class, 'payments'])->name('reports.payments');
+    Route::get('/reports/payments/export', [ReportController::class, 'exportPayments'])->name('reports.payments.export');
+});
+
+// ---------------------------------------------------------------------
+// Admin panel â€” SASA HAIKO TENA ndani ya group ya 'permission:view_reports'
+// ---------------------------------------------------------------------
+
+Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('dashboard');
+    Route::get('/users', [AdminController::class, 'users'])->name('users');
+    Route::post('/users', [AdminUserController::class, 'store'])->name('users.store');
+    Route::put('/users/{user}/role', [AdminUserController::class, 'updateRole'])->name('users.role');
+    Route::put('/users/{user}/toggle', [AdminUserController::class, 'toggleStatus'])->name('users.toggle');
+    Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->name('users.destroy');
+    Route::get('/properties', [AdminController::class, 'properties'])->name('properties');
+    Route::get('/applications', [AdminController::class, 'applications'])->name('applications');
+    Route::get('/leases', [AdminController::class, 'leases'])->name('leases');
+    Route::get('/payments', [AdminController::class, 'payments'])->name('payments');
+    Route::get('/audit-logs', [AdminController::class, 'auditLogs'])->name('audit-logs');
+    Route::get('/settings', [AdminSettingController::class, 'index'])->name('settings');
+    Route::put('/settings', [AdminSettingController::class, 'update'])->name('settings.update');
+});
+<?php
+
+use App\Http\Controllers\Api\AdminController;
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\LeaseController;
+use App\Http\Controllers\Api\PaymentController;
+use App\Http\Controllers\Api\ProfileController;
+use App\Http\Controllers\Api\PropertyController;
+use App\Http\Controllers\Api\RentalApplicationController;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->group(function () {
+
+    /*
+    |--------------------------------------------------------------------------
+    | Public Authentication
+    |--------------------------------------------------------------------------
+    */
+
+    Route::post('/register', [
+        AuthController::class,
+        'register',
+    ]);
+
+    Route::post('/login', [
+        AuthController::class,
+        'login',
+    ]);
+
+    /*
+    |--------------------------------------------------------------------------
+    | Protected API
+    |--------------------------------------------------------------------------
+    */
+
+    Route::middleware('auth:sanctum')->group(function () {
+
+        /*
+        |--------------------------------------------------------------------------
+        | Authentication / Profile
+        |--------------------------------------------------------------------------
+        */
+
+        Route::get('/me', [
+            AuthController::class,
+            'me',
+        ]);
+
+        Route::post('/logout', [
+            AuthController::class,
+            'logout',
+        ]);
+
+        Route::post('/logout-all', [
+            AuthController::class,
+            'logoutAll',
+        ]);
+
+        Route::get('/tokens', [
+            AuthController::class,
+            'tokens',
+        ]);
+
+        Route::delete('/tokens/{token}', [
+            AuthController::class,
+            'revokeToken',
+        ]);
+
+        Route::put('/profile', [
+            ProfileController::class,
+            'update',
+        ]);
+
+        Route::put('/profile/password', [
+            ProfileController::class,
+            'changePassword',
+        ]);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Properties
+        |--------------------------------------------------------------------------
+        */
+
+        Route::get('/properties', [
+            PropertyController::class,
+            'index',
+        ]);
+
+        Route::get('/properties/mine', [
+            PropertyController::class,
+            'mine',
+        ]);
+
+        Route::get('/properties/{property}', [
+            PropertyController::class,
+            'show',
+        ]);
+
+        Route::post('/properties', [
+            PropertyController::class,
+            'store',
+        ]);
+
+        Route::put('/properties/{property}', [
+            PropertyController::class,
+            'update',
+        ]);
+
+        Route::delete('/properties/{property}', [
+            PropertyController::class,
+            'destroy',
+        ]);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Rental Applications
+        |--------------------------------------------------------------------------
+        */
+
+        Route::get('/applications', [
+            RentalApplicationController::class,
+            'index',
+        ]);
+
+        Route::post('/properties/{property}/apply', [
+            RentalApplicationController::class,
+            'store',
+        ]);
+
+        Route::get('/applications/{application}', [
+            RentalApplicationController::class,
+            'show',
+        ]);
+
+        Route::post('/applications/{application}/approve', [
+            RentalApplicationController::class,
+            'approve',
+        ]);
+
+        Route::post('/applications/{application}/reject', [
+            RentalApplicationController::class,
+            'reject',
+        ]);
+
+        Route::post('/applications/{application}/cancel', [
+            RentalApplicationController::class,
+            'cancel',
+        ]);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Leases
+        |--------------------------------------------------------------------------
+        */
+
+        Route::get('/leases', [
+            LeaseController::class,
+            'index',
+        ]);
+
+        Route::get('/leases/{lease}', [
+            LeaseController::class,
+            'show',
+        ]);
+
+        Route::post('/applications/{application}/lease', [
+            LeaseController::class,
+            'store',
+        ]);
+
+        Route::post('/leases/{lease}/terminate', [
+            LeaseController::class,
+            'terminate',
+        ]);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Payments
+        |--------------------------------------------------------------------------
+        */
+
+        Route::get('/payments', [
+            PaymentController::class,
+            'index',
+        ]);
+
+        Route::get('/payments/{payment}', [
+            PaymentController::class,
+            'show',
+        ]);
+
+        Route::post('/leases/{lease}/payments', [
+            PaymentController::class,
+            'store',
+        ]);
+
+        Route::post('/payments/{payment}/paid', [
+            PaymentController::class,
+            'markPaid',
+        ]);
+
+        Route::post('/payments/{payment}/failed', [
+            PaymentController::class,
+            'markFailed',
+        ]);
+
+        Route::post('/payments/{payment}/reverse', [
+            PaymentController::class,
+            'reverse',
+        ]);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Admin API
+        |--------------------------------------------------------------------------
+        */
+
+        Route::prefix('admin')
+            ->middleware('role:admin')
+            ->group(function () {
+
+                Route::get('/dashboard', [
+                    AdminController::class,
+                    'dashboard',
+                ]);
+            });
+    });
+});
+<?php
+
+use Illuminate\Foundation\Inspiring;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
+
+Artisan::command('inspire', function () {
+    $this->comment(Inspiring::quote());
+})->purpose('Display an inspiring quote');
+
+Schedule::command('rent:mark-overdue')
+    ->dailyAt('00:05');

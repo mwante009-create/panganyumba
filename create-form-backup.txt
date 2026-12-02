@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Add Property - PangaNyumba</title>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #f3f4f6;
+            font-family: Arial, Helvetica, sans-serif;
+            color: #1f2937;
+        }
+
+        .container {
+            width: 90%;
+            max-width: 900px;
+            margin: 40px auto;
+        }
+
+        .header {
+            margin-bottom: 25px;
+        }
+
+        .header a {
+            color: #2563eb;
+            text-decoration: none;
+        }
+
+        .header h1 {
+            margin: 15px 0 5px;
+            font-size: 30px;
+        }
+
+        .header p {
+            color: #6b7280;
+        }
+
+        .card {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+        }
+
+        input,
+        textarea,
+        select {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            font-size: 15px;
+        }
+
+        textarea {
+            resize: vertical;
+        }
+
+        .buttons {
+            display: flex;
+            gap: 12px;
+            margin-top: 25px;
+        }
+
+        .save-button {
+            display: inline-block;
+            background: #2563eb;
+            color: white !important;
+            border: none;
+            padding: 13px 24px;
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .save-button:hover {
+            background: #1d4ed8;
+        }
+
+        .cancel-button {
+            display: inline-block;
+            background: #e5e7eb;
+            color: #1f2937 !important;
+            text-decoration: none;
+            padding: 13px 24px;
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: bold;
+        }
+
+        .error-box {
+            background: #fee2e2;
+            border: 1px solid #ef4444;
+            color: #991b1b;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+
+        .success-box {
+            background: #dcfce7;
+            border: 1px solid #22c55e;
+            color: #166534;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="header">
+
+        <a href="{{ route('properties.index') }}">
+            ← Back to Properties
+        </a>
+
+        <h1>Add New Property</h1>
+
+        <p>
+            Weka taarifa za nyumba/property yako hapa.
+        </p>
+
+    </div>
+
+    @if ($errors->any())
+        <div class="error-box">
+
+            <strong>Tafadhali rekebisha makosa yafuatayo:</strong>
+
+            <ul>
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+
+        </div>
+    @endif
+
+    @if (session('success'))
+        <div class="success-box">
+            {{ session('success') }}
+        </div>
+    @endif
+
+    <div class="card">
+
+        <form
+            action="{{ route('properties.store') }}"
+            method="POST"
+            enctype="multipart/form-data"
+        >
+
+            @csrf
+
+            @if(auth()->user()->hasRole('admin'))
+                <div class="form-group">
+                    <label for="owner_id">Property Owner</label>
+                    <select id="owner_id" name="owner_id">
+                        <option value="">Use my admin account</option>
+                        @foreach($owners as $owner)
+                            <option value="{{ $owner->id }}" @selected((string) old('owner_id') === (string) $owner->id)>
+                                {{ $owner->name }} — {{ $owner->email }}
+                            </option>
+                        @endforeach
+                    </select>
+                    <small>Admin anaweza kuweka tangazo kwa niaba ya owner aliye active.</small>
+                </div>
+            @endif
+
+            <div class="form-group">
+
+                <label for="title">
+                    Property Title
+                </label>
+
+                <input
+                    type="text"
+                    id="title"
+                    name="title"
+                    value="{{ old('title') }}"
+                    placeholder="Mfano: Nyumba nzuri ya vyumba 3"
+                    required
+                >
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="images">
+                    Picha za Tangazo
+                </label>
+
+                <input
+                    type="file"
+                    id="images"
+                    name="images[]"
+                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                    multiple
+                >
+
+                <small>Weka hadi picha 10; picha ya kwanza itakuwa picha kuu.</small>
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="description">
+                    Description
+                </label>
+
+                <textarea
+                    id="description"
+                    name="description"
+                    rows="5"
+                    placeholder="Eleza kuhusu property hii..."
+                >{{ old('description') }}</textarea>
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="location">
+                    Location
+                </label>
+
+                <input
+                    type="text"
+                    id="location"
+                    name="location"
+                    value="{{ old('location') }}"
+                    placeholder="Mfano: Mbeya"
+                    required
+                >
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="price">
+                    Price
+                </label>
+
+                <input
+                    type="number"
+                    id="price"
+                    name="price"
+                    value="{{ old('price') }}"
+                    min="0"
+                    step="0.01"
+                    placeholder="Mfano: 500000"
+                    required
+                >
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="property_type">
+                    Property Type
+                </label>
+
+                <select
+                    id="property_type"
+                    name="property_type"
+                    required
+                >
+
+                    <option value="">
+                        -- Select Property Type --
+                    </option>
+
+                    <option
+                        value="house"
+                        {{ old('property_type', $propertyType) === 'house' ? 'selected' : '' }}
+                    >
+                        House
+                    </option>
+
+                    <option
+                        value="apartment"
+                        {{ old('property_type', $propertyType) === 'apartment' ? 'selected' : '' }}
+                    >
+                        Apartment
+                    </option>
+
+                    <option
+                        value="room"
+                        {{ old('property_type', $propertyType) === 'room' ? 'selected' : '' }}
+                    >
+                        Room
+                    </option>
+
+                    <option
+                        value="office"
+                        {{ old('property_type', $propertyType) === 'office' ? 'selected' : '' }}
+                    >
+                        Office
+                    </option>
+
+                    <option
+                        value="shop"
+                        {{ old('property_type', $propertyType) === 'shop' ? 'selected' : '' }}
+                    >
+                        Shop
+                    </option>
+
+                    <option
+                        value="plot"
+                        {{ old('property_type', $propertyType) === 'plot' ? 'selected' : '' }}
+                    >
+                        Kiwanja
+                    </option>
+
+                </select>
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="bedrooms">
+                    Bedrooms
+                </label>
+
+                <input
+                    type="number"
+                    id="bedrooms"
+                    name="bedrooms"
+                    value="{{ old('bedrooms') }}"
+                    min="0"
+                    placeholder="Mfano: 3"
+                >
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="bathrooms">
+                    Bathrooms
+                </label>
+
+                <input
+                    type="number"
+                    id="bathrooms"
+                    name="bathrooms"
+                    value="{{ old('bathrooms') }}"
+                    min="0"
+                    placeholder="Mfano: 2"
+                >
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="status">
+                    Status
+                </label>
+
+                @if(auth()->user()->hasRole('admin'))
+                    <select
+                        id="status"
+                        name="status"
+                        required
+                    >
+                        <option value="available" @selected(old('status', 'available') === 'available')>
+                            Available
+                        </option>
+                        <option value="rented" @selected(old('status') === 'rented')>
+                            Rented
+                        </option>
+                        <option value="sold" @selected(old('status') === 'sold')>
+                            Sold
+                        </option>
+                    </select>
+                @else
+                    <input type="hidden" name="status" value="available">
+                    <span>Available</span>
+                    <small>Matangazo mapya ya owner/agent huanza kama Available.</small>
+                @endif
+
+            </div>
+
+            <div class="buttons">
+
+                <button
+                    type="submit"
+                    class="save-button"
+                >
+                    Save Property
+                </button>
+
+                <a
+                    href="{{ route('properties.index') }}"
+                    class="cancel-button"
+                >
+                    Cancel
+                </a>
+
+            </div>
+
+        </form>
+
+    </div>
+
+</div>
+
+</body>
+</html>
+
