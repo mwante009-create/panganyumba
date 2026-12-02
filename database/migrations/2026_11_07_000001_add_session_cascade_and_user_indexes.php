@@ -56,7 +56,8 @@ return new class extends Migration
                 ->where('phone', '!=', '')
                 ->select('phone', DB::raw('COUNT(*) as cnt'))
                 ->groupBy('phone')
-                ->having('cnt', '>', 1)
+                // PostgreSQL does not allow a SELECT alias in HAVING.
+                ->havingRaw('COUNT(*) > ?', [1])
                 ->exists();
 
             if (! $dupPhones) {
