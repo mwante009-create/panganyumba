@@ -1,8 +1,8 @@
 FROM node:22-alpine AS frontend
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
 COPY . .
+RUN composer install --no-dev --no-interaction --no-progress --prefer-dist --optimize-autoloader
+
 RUN npm run build
 
 FROM php:8.4-apache
