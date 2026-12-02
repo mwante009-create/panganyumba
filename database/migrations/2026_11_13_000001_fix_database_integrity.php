@@ -2,117 +2,195 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
-
-/**
- * Fix database integrity issues:
- *
- * 1. leases.property_id — stored as varchar, not a typed FK. Orphaned leases
- *    are possible if a property is deleted. This migration adds the proper FK
- *    constraint (after casting to unsignedBigInteger type).
- *
- * 2. properties.status — stored as varchar(255), should be ENUM for data
- *    integrity (prevents invalid status values being inserted).
- *
- * 3. payments.network_provider — add nullable column to track the specific
- *    mobile network used (mpesa/tigo/airtel/selcom/halopesa/azam/ttcl/nmb),
- *    since payment_method only distinguishes 'mobile_money' vs 'bank' etc.
- *
- * 4. properties — add size_sqm (square metres) column that the edit form now
- *    exposes but the original migration didn't include.
- *
- * 5. Add full-text search index on properties(title, location) for fast
- *    public marketplace searches.
- */
+use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     public function up(): void
     {
-        // ── 1. Add size_sqm to properties ──────────────────────────────────
         if (! Schema::hasColumn('properties', 'size_sqm')) {
             Schema::table('properties', function (Blueprint $table) {
-                $table->unsignedInteger('size_sqm')->nullable()->after('bathrooms')
-                    ->comment('Floor area in square metres');
+                $table->unsignedInteger('size_sqm')->nullable()->comment('Floor area in square metres');
             });
         }
 
-        // ── 2. Add network_provider to payments ────────────────────────────
         if (! Schema::hasColumn('payments', 'network_provider')) {
             Schema::table('payments', function (Blueprint $table) {
-                $table->string('network_provider', 30)->nullable()->after('payment_method')
-                    ->comment('Specific mobile network: mpesa|tigo|airtel|selcom|halopesa|azam|ttcl|nmbwallet|bank');
+                $table->string('network_provider', 30)->nullable()
+                    ->comment('Mobile network or payment provider');
             });
         }
 
-        // ── 3. Fix leases.property_id FK (SQLite-compatible approach) ──────
-        // SQLite does not support ALTER COLUMN, so we only add the FK on
-        // MySQL/PostgreSQL. On SQLite (dev) we skip the constraint but keep
-        // the index.
-        $driver = DB::getDriverName();
+        $this->repairLeasePropertyReference();
 
-        if ($driver !== 'sqlite') {
-            // Cast property_id to unsigned big integer and add FK
-            Schema::table('leases', function (Blueprint $table) use ($driver) {
-                // Drop old index if exists
-                try { $table->dropIndex(['property_id']); } catch (\Throwable) {}
-
-                $table->unsignedBigInteger('property_id')->change();
-                $table->foreign('property_id')
-                    ->references('id')
-                    ->on('properties')
-                    ->cascadeOnDelete();
-            });
-        }
-
-        // ── 4. Add composite index for rent invoice lookup ─────────────────
-        // Prevents duplicate invoice per lease+month from being slow to check
-        try {
+        if (Schema::hasTable('rent_invoices') && ! $this->hasIndex('rent_invoices', ['tenant_id', 'status'])) {
             Schema::table('rent_invoices', function (Blueprint $table) {
                 $table->index(['tenant_id', 'status'], 'ri_tenant_status_idx');
             });
-        } catch (\Throwable) {
-            // Index may already exist
         }
 
-        // ── 5. Add index on payments for dashboard aggregations ────────────
-        try {
+        if (Schema::hasTable('payments') && ! $this->hasIndex('payments', ['status', 'payment_date'])) {
             Schema::table('payments', function (Blueprint $table) {
                 $table->index(['status', 'payment_date'], 'pay_status_date_idx');
             });
-        } catch (\Throwable) {}
+        }
     }
 
     public function down(): void
     {
-        $driver = DB::getDriverName();
+        if (Schema::hasTable('leases') && Schema::hasColumn('leases', 'property_id')) {
+            $foreignKey = $this->propertyForeignKey();
+            $columnType = strtolower(Schema::getColumnType('leases', 'property_id'));
+            $isStringType = in_array($columnType, ['string', 'varchar', 'character varying'], true);
 
-        if ($driver !== 'sqlite') {
-            Schema::table('leases', function (Blueprint $table) {
-                $table->dropForeign(['property_id']);
-                $table->string('property_id')->change();
-                $table->index('property_id');
-            });
+            if ($foreignKey || ! $isStringType) {
+                $driver = DB::getDriverName();
+
+                Schema::table('leases', function (Blueprint $table) use ($foreignKey, $isStringType, $driver) {
+                    if ($foreignKey && $foreignKey['name']) {
+                        $table->dropForeign($foreignKey['name']);
+                    }
+
+                    if (! $isStringType) {
+                        $column = $table->string('property_id');
+                        if ($driver === 'pgsql') {
+                            $column->using('property_id::text');
+                        }
+                        $column->change();
+                    }
+                });
+            }
         }
 
-        Schema::table('properties', function (Blueprint $table) {
-            $table->dropColumn('size_sqm');
+        if (Schema::hasColumn('properties', 'size_sqm')) {
+            Schema::table('properties', fn (Blueprint $table) => $table->dropColumn('size_sqm'));
+        }
+
+        if (Schema::hasColumn('payments', 'network_provider')) {
+            Schema::table('payments', fn (Blueprint $table) => $table->dropColumn('network_provider'));
+        }
+
+        if ($this->hasIndex('rent_invoices', ['tenant_id', 'status'], 'ri_tenant_status_idx')) {
+            Schema::table('rent_invoices', fn (Blueprint $table) => $table->dropIndex('ri_tenant_status_idx'));
+        }
+
+        if ($this->hasIndex('payments', ['status', 'payment_date'], 'pay_status_date_idx')) {
+            Schema::table('payments', fn (Blueprint $table) => $table->dropIndex('pay_status_date_idx'));
+        }
+    }
+
+    private function repairLeasePropertyReference(): void
+    {
+        if (! Schema::hasTable('leases') || ! Schema::hasColumn('leases', 'property_id')) {
+            throw new \RuntimeException('Cannot repair leases.property_id: the leases table or property_id column is missing.');
+        }
+
+        $driver = DB::getDriverName();
+        $columnType = strtolower(Schema::getColumnType('leases', 'property_id'));
+        $isIntegerType = in_array($columnType, ['bigint', 'biginteger', 'integer', 'int'], true);
+        $foreignKey = $this->propertyForeignKey();
+
+        if ($isIntegerType && $foreignKey) {
+            return;
+        }
+
+        $this->assertLeasePropertyIdsAreValid();
+
+        Schema::table('leases', function (Blueprint $table) use ($driver, $isIntegerType, $foreignKey) {
+            if (! $isIntegerType && $foreignKey && $foreignKey['name']) {
+                $table->dropForeign($foreignKey['name']);
+            }
+
+            if (! $isIntegerType) {
+                $column = $table->unsignedBigInteger('property_id');
+                if ($driver === 'pgsql') {
+                    $column->using('property_id::bigint');
+                }
+                $column->change();
+            }
+
+            if (! $foreignKey || ! $isIntegerType) {
+                $table->foreign('property_id', 'leases_property_id_foreign')
+                    ->references('id')
+                    ->on('properties')
+                    ->cascadeOnDelete();
+            }
         });
+    }
 
-        Schema::table('payments', function (Blueprint $table) {
-            $table->dropColumn('network_provider');
-        });
+    private function propertyForeignKey(): ?array
+    {
+        if (! Schema::hasTable('leases')) {
+            return null;
+        }
 
-        try {
-            Schema::table('rent_invoices', function (Blueprint $table) {
-                $table->dropIndex('ri_tenant_status_idx');
-            });
-        } catch (\Throwable) {}
+        return collect(Schema::getForeignKeys('leases'))->first(
+            fn (array $foreignKey) => in_array('property_id', $foreignKey['columns'], true)
+                && $foreignKey['foreign_table'] === 'properties'
+                && $foreignKey['foreign_columns'] === ['id']
+        );
+    }
 
-        try {
-            Schema::table('payments', function (Blueprint $table) {
-                $table->dropIndex('pay_status_date_idx');
-            });
-        } catch (\Throwable) {}
+    private function hasIndex(string $table, array $columns, ?string $name = null): bool
+    {
+        if (! Schema::hasTable($table)) {
+            return false;
+        }
+
+        return collect(Schema::getIndexes($table))->contains(
+            fn (array $index) => $index['columns'] === $columns
+                && ($name === null || $index['name'] === $name)
+        );
+    }
+
+    private function assertLeasePropertyIdsAreValid(): void
+    {
+        $values = DB::table('leases')
+            ->whereNotNull('property_id')
+            ->distinct()
+            ->pluck('property_id');
+
+        $ids = [];
+        $invalid = [];
+
+        foreach ($values as $value) {
+            $value = trim((string) $value);
+            $normalized = ltrim($value, '0');
+            $normalized = $normalized === '' ? '0' : $normalized;
+            $maxId = (string) PHP_INT_MAX;
+
+            if (! preg_match('/^[0-9]+$/D', $value)
+                || strlen($normalized) > strlen($maxId)
+                || (strlen($normalized) === strlen($maxId) && strcmp($normalized, $maxId) > 0)) {
+                $invalid[] = $value;
+                continue;
+            }
+
+            $ids[] = $normalized;
+        }
+
+        if ($invalid !== []) {
+            throw new \RuntimeException(
+                'Cannot convert leases.property_id to an integer. Invalid or out-of-range values: '
+                .implode(', ', array_slice($invalid, 0, 5))
+                .'. Correct these lease records and retry the migration.'
+            );
+        }
+
+        $existingIds = collect();
+        foreach (array_chunk(array_values(array_unique($ids)), 500) as $chunk) {
+            $existingIds = $existingIds->merge(
+                DB::table('properties')->whereIn('id', $chunk)->pluck('id')->map(fn ($id) => (string) $id)
+            );
+        }
+
+        $orphans = array_values(array_diff(array_unique($ids), $existingIds->all()));
+        if ($orphans !== []) {
+            throw new \RuntimeException(
+                'Cannot add the leases.property_id foreign key. These property IDs do not exist: '
+                .implode(', ', array_slice($orphans, 0, 5))
+                .'. Restore the properties or correct the lease records, then retry the migration.'
+            );
+        }
     }
 };
